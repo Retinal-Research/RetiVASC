@@ -35,3 +35,6 @@ tools/*retify*
 !deploy/retivasc.local.json
 webui/tests/study.mjs
 automorph_v2/docs/
+
+# originals of the lab's own modules, kept on the lab machine for reference (each has its own repository)
+/src/

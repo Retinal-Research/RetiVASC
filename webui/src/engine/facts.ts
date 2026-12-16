@@ -37,8 +37,8 @@ export interface Source { from: string; type: string; value: NodeValue }
 export interface Cohort {
   total: number;
   records: PhotoRecord[];
-  /** the steps connected to the report, in the order connected */
-  sources: Array<{ id: string; type: string }>;
+  /** the steps connected to the report, in the order connected, and the input each is connected to */
+  sources: Array<{ id: string; type: string; port?: string }>;
 }
 
 /** Definitions the model is given for the rows it gets (shared with the server: prompts.json). */

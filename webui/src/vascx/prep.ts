@@ -8,13 +8,15 @@
 //   -> RANSAC circle (1000 tries, 1 px inliers, radius 64..142) -> corner fit when it fails
 //   -> back to the photo's coordinates -> crop the circle to 1024 x 1024 (bilinear warp)
 //
-// Two differences, both small: the RANSAC samples come from a fixed-seed generator here instead of
-// numpy's (the final circle is a least-squares fit to the inliers, so it moves by a fraction of a
-// pixel at most), and the straight top/bottom/left/right edges are not fitted, because they only
-// limit the crop metadata, never the 1024 image the models see. The bilinear warps reproduce
+// The RANSAC samples are numpy's own: default_rng(42) and choice(n, 3, replace=False), reproduced bit for
+// bit in npRandom.ts, so the circle is VascX's (with any other generator the early stop picks other
+// inliers and the circle moves by a pixel or two, which shifts the whole crop). One difference: the
+// straight top/bottom/left/right edges are not fitted, because they only limit the crop metadata,
+// never the 1024 image the models see. The bilinear warps reproduce
 // OpenCV's fixed-point arithmetic (1/32 pixel positions, 15-bit weights), so pixels match cv2.
 
 import type { RGBImage } from '../automorph/types';
+import { NumpyRandom } from './npRandom';
 
 const RES = 256;
 const CENTER = RES / 2;          // 128
@@ -218,30 +220,16 @@ function circleFit(xs: ArrayLike<number>, ys: ArrayLike<number>, idx: ArrayLike<
   return { cx, cy, r: Math.sqrt(c + cx * cx + cy * cy) };
 }
 
-/** mulberry32: a small fixed-seed generator, so the same photo always gives the same circle. */
-function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 /** circle_fit.find_circle: RANSAC over 3-point circles, then least squares on the best inliers. */
 function findCircle(xs: Float64Array, ys: Float64Array): { cx: number; cy: number; r: number; inliers: number } {
-  const n = xs.length, rand = rng(42);
+  const n = xs.length, rng = new NumpyRandom(42);
   const dist = (c: { cx: number; cy: number; r: number }, k: number) => Math.abs(Math.hypot(xs[k] - c.cx, ys[k] - c.cy) - c.r);
   let best: number[] | undefined;
   for (let it = 0; it < 1000; it++) {
     let circle: { cx: number; cy: number; r: number } | undefined;
     for (let attempt = 0; attempt < 100; attempt++) {
-      const i = Math.floor(rand() * n);
-      let j = Math.floor(rand() * (n - 1)); if (j >= i) j++;
-      let k = Math.floor(rand() * (n - 2)); if (k >= Math.min(i, j)) k++; if (k >= Math.max(i, j)) k++;
-      try { circle = circleFit(xs, ys, [i, j, k]); } catch { circle = undefined; continue; }
+      // three collinear points: numpy's lstsq gives no circle in range either, so the attempt fails
+      try { circle = circleFit(xs, ys, rng.choice(n, 3)); } catch { circle = { cx: NaN, cy: NaN, r: NaN }; continue; }
       if (MIN_R < circle.r && circle.r < MAX_R) break;
     }
     if (!circle) continue;

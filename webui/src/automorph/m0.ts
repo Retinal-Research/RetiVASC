@@ -322,6 +322,23 @@ export function maskCropPad(img: RGBImage, g: M0Geometry): RGBImage {
   return out;
 }
 
+/**
+ * maskCropPad undone: a w x h image, black, with the square's crop put back where M0 took it from. For a photo
+ * enhanced on its M0 crop, this gives the enhanced photo at the photo's own size and framing.
+ */
+export function uncropPad(square: RGBImage, g: M0Geometry, w: number, h: number): RGBImage {
+  const [startH, startW, cropH, cropW] = g.bbox;
+  const side = square.width;
+  const top = Math.trunc(side / 2 - cropH / 2);
+  const left = Math.trunc(side / 2 - cropW / 2);
+  const out = createRGB(w, h);
+  for (let y = 0; y < cropH; y++) {
+    const from = ((top + y) * side + left) * 3;
+    out.data.set(square.data.subarray(from, from + cropW * 3), ((startH + y) * w + startW) * 3);
+  }
+  return out;
+}
+
 export function runM0(img: RGBImage): { image: RGBImage; geometry: M0Geometry } {
   const geometry = legacyGeometry(img);
   return { image: maskCropPad(img, geometry), geometry };

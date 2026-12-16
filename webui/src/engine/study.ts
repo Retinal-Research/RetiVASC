@@ -3,6 +3,7 @@
 // in the server's queue; the canvas shows its progress and results. Without a server these
 // steps say so; the browser steps keep working.
 
+import type { VascxPhoto } from '../server/api';
 import { api, getPicked, upload, waitJob } from '../server/api';
 import { readSource } from './sources';
 import type { RunContext } from './specs';
@@ -28,6 +29,21 @@ export async function serverAnalyze(ctx: RunContext): Promise<Record<string, Nod
   const photo = done.result.photos?.[0];
   if (!photo) throw new Error('the server returned no result for this photo');
   return { analysis: { kind: 'analysis', jobId: job.id, photo } };
+}
+
+/** The official VascX on the server: its models, then its biomarkers, for one photo. */
+export async function serverVascx(ctx: RunContext): Promise<Record<string, NodeValue>> {
+  const src = ctx.inputs.image;
+  if (src?.kind !== 'fundus') throw new Error('connect a fundus photo');
+  const { name, bytes } = await readSource(src.source);
+  const form = new FormData();
+  form.append('files', new File([bytes], name));
+  report(ctx, 'Sending the photo', 0);
+  const job = await upload('/jobs/vascx', form, (f) => report(ctx, 'Sending the photo', f * 0.05));
+  const done = await waitJob(job.id, (p) => report(ctx, p.step, p.fraction));
+  const photo = done.result.photos?.[0] as unknown as VascxPhoto | undefined;
+  if (!photo) throw new Error('the server returned no result for this photo');
+  return { vascx: { kind: 'vascx', jobId: job.id, featureSet: done.result.feature_set ?? '', columns: done.result.columns ?? [], names: done.result.names ?? {}, photo } };
 }
 
 /** Which photos a study sheet uses. Nothing is sent yet; the sheet step sends them. */

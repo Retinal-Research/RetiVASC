@@ -7,13 +7,15 @@ import * as ort from 'onnxruntime-web/webgpu';
 // load the glue itself, never this bundle
 import ortGlueUrl from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.mjs?url';
 import ortWasmUrl from '../../node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.asyncify.wasm?url';
-import { runM0 } from '../automorph/m0';
+import { runM0, uncropPad } from '../automorph/m0';
 import { decodeArteryVein, decodeDiscCup, decodeQuality, decodeVessel } from '../automorph/postprocess';
 import { arteryVeinInput, discCupInput, qualityInput, vesselInput, type ModelInput } from '../automorph/preprocess';
 import { runM3 } from '../automorph/m3/m3';
 import { resizePIL } from '../automorph/resample';
 import type { M0Geometry, RGBImage } from '../automorph/types';
 import { cropFundus, fundusBounds } from '../vascx/prep';
+import { gripEnhance } from '../gripv6/enhance';
+import { inline as oneThread, pool, type Port, type Runner } from '../gripv6/runner';
 import { processProb } from '../retiflow';
 import { av3, circleMask, RRW_SIDE, rrwnetInput } from '../rrwnet/prep';
 import type { Backend, EngineInfo, EngineMessage, EngineOp, GpuChoice, ImageHandle, Manifest, ModelInfo, ModelKey, ModelNeed, ModelSet, ModelStatus, Progress, Timing } from './protocol';
@@ -130,11 +132,47 @@ async function handle(req: EngineOp, progress: (p: Progress) => void): Promise<[
       return vascx(req.op, take(req.imageId), progress);
     case 'enhance':
       return enhance(take(req.imageId), !!req.quick, progress);
+    case 'grip': {
+      const run = gripRunner();
+      progress({ stage: 'enhance', message: `GRiP-v6: background, detail and tone (on ${run.threads > 1 ? `${run.threads} CPU threads` : 'the CPU'})` });
+      const started = performance.now();
+      const src = take(req.imageId);
+      // GRiP works on the field of view as AutoMorph's M0 crops it (as it was made and checked), at the crop's
+      // own size; the enhanced crop then goes back where it came from: the photo's size and framing, black
+      // outside the field of view, so it can stand in for the photo
+      const { image: crop, geometry } = runM0(src);
+      let enhanced: RGBImage;
+      try {
+        enhanced = await gripEnhance(crop, undefined, run);
+      } catch (err) {
+        if (run === oneThread) throw err;
+        // the helper threads failed (could not start, or ran out of memory): this thread alone, from now on
+        gripThreads?.close?.();
+        gripThreads = oneThread;
+        enhanced = await gripEnhance(crop, undefined, oneThread);
+      }
+      const out = uncropPad(enhanced, geometry, src.width, src.height);
+      const handle = await store(out);
+      const [png, original] = await Promise.all([encode(out, 'image/png'), encode(src, 'image/jpeg', 0.92)]);
+      return [{ ...handle, ms: performance.now() - started, png, original }, [handle.preview]];
+    }
     case 'rrwnet':
       return rrwnet(take(req.imageId), progress);
     case 'retiflow':
       return retiflow(req.av3, req.size, progress);
   }
+}
+
+// GRiP-v6's helper threads (src/gripv6/runner.ts): up to 8, sharing the image's memory, which needs a cross-origin
+// isolated page; otherwise this thread alone. The result is the same either way.
+let gripThreads: (Runner & { close?(): void }) | undefined;
+function gripRunner(): Runner {
+  if (gripThreads) return gripThreads;
+  const n = Math.min(8, navigator.hardwareConcurrency || 4);
+  gripThreads = self.crossOriginIsolated && n > 1
+    ? pool(() => new Worker(new URL('../gripv6/grip.worker.ts', import.meta.url), { type: 'module' }) as unknown as Port, n)
+    : oneThread;
+  return gripThreads;
 }
 
 const slash = (url = '') => (url && !url.endsWith('/') ? `${url}/` : url);
@@ -200,6 +238,22 @@ async function previewOf(img: RGBImage): Promise<ImageBitmap> {
     rgba[i + 3] = 255;
   }
   return createImageBitmap(new ImageData(rgba, small.width, small.height));
+}
+
+/** An image as a file (PNG is lossless; JPEG for pictures that are only looked at). */
+async function encode(img: RGBImage, type: 'image/png' | 'image/jpeg', quality?: number): Promise<Blob> {
+  const rgba = new Uint8ClampedArray(img.width * img.height * 4);
+  for (let i = 0, p = 0; p < img.data.length; i += 4, p += 3) {
+    rgba[i] = img.data[p];
+    rgba[i + 1] = img.data[p + 1];
+    rgba[i + 2] = img.data[p + 2];
+    rgba[i + 3] = 255;
+  }
+  const canvas = new OffscreenCanvas(img.width, img.height);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D canvas is not available in this browser');
+  ctx.putImageData(new ImageData(rgba, img.width, img.height), 0, 0);
+  return canvas.convertToBlob({ type, quality });
 }
 
 async function store(img: RGBImage): Promise<ImageHandle> {
@@ -466,14 +520,16 @@ function vxImage(img: RGBImage): RGBImage {
   return img.width === VX && img.height === VX ? img : resizePIL(img, VX, VX, 'bilinear');
 }
 
-/** cv2.resize(INTER_LINEAR) to half size on 8-bit pixels: the mean of each 2 x 2 block, rounded. */
+/** cv2.resize(INTER_LINEAR) to half size on 8-bit pixels, bit for bit (checked against OpenCV 4.14). */
 function halve(img: RGBImage): RGBImage {
   const w = img.width >> 1, h = img.height >> 1, out = new Uint8Array(w * h * 3), src = img.data, sw = img.width;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       for (let c = 0; c < 3; c++) {
         const a = ((2 * y) * sw + 2 * x) * 3 + c, b = ((2 * y + 1) * sw + 2 * x) * 3 + c;
-        out[(y * w + x) * 3 + c] = (src[a] + src[a + 3] + src[b] + src[b + 3] + 2) >> 2;
+        // as cv2.resize(INTER_LINEAR) halves uint8 (what albumentations' Resize calls in VascX): each column
+        // pair first, rounded, then the two, rounded; a plain rounded mean differs by 1 in a third of the pixels
+        out[(y * w + x) * 3 + c] = (((src[a] + src[b] + 1) >> 1) + ((src[a + 3] + src[b + 3] + 1) >> 1) + 1) >> 1;
       }
     }
   }
@@ -550,29 +606,6 @@ function upsample(src: Float32Array, c: number, h: number, w: number, oh: number
   return out;
 }
 
-/** Keep only the largest 4-connected region of a binary mask (VascX keeps one optic disc). */
-function largestRegion(mask: Uint8Array, w: number, h: number): Uint8Array {
-  const label = new Int32Array(w * h), stack: number[] = [];
-  let best = 0, bestSize = 0, next = 0;
-  for (let i = 0; i < mask.length; i++) {
-    if (!mask[i] || label[i]) continue;
-    next++;
-    let size = 0;
-    label[i] = next; stack.push(i);
-    while (stack.length) {
-      const j = stack.pop()!, x = j % w, y = (j - x) / w;
-      size++;
-      for (const k of [x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1, y > 0 ? j - w : -1, y < h - 1 ? j + w : -1]) {
-        if (k >= 0 && mask[k] && !label[k]) { label[k] = next; stack.push(k); }
-      }
-    }
-    if (size > bestSize) { bestSize = size; best = next; }
-  }
-  const out = new Uint8Array(mask.length);
-  for (let i = 0; i < out.length; i++) out[i] = best && label[i] === best ? 1 : 0;
-  return out;
-}
-
 async function vascx(op: 'vx_vessel' | 'vx_av' | 'vx_disc' | 'vx_fovea', src: RGBImage, progress: (p: Progress) => void): Promise<[unknown, Transferable[]]> {
   const t0 = performance.now();
   const img = vxImage(src);
@@ -633,7 +666,10 @@ async function vascx(op: 'vx_vessel' | 'vx_av' | 'vx_disc' | 'vx_fovea', src: RG
     return [{ map: { width: VX, height: VX, labels }, timing: timing(pre, post) }, [labels.buffer]];
   }
 
-  // disc and fovea: the 1024 image halved to 512, one window
+  // disc and fovea: the 1024 image halved to 512, one window. The disc's own config (in the .pt that VascX
+  // runs: test_transform square_size 512, no TTA) says so; the config inside its ONNX file says 1024, which
+  // is not what VascX does. Its probabilities go back to 1024 (bilinear, as cv2.resize) and the mask is
+  // their argmax, with nothing removed: VascX keeps every piece of the disc.
   progress({ stage: 'preprocess', message: 'Resizing to 512 and normalising' });
   const small = normalise(halve(img));
   const pre = performance.now() - t0;
@@ -647,8 +683,7 @@ async function vascx(op: 'vx_vessel' | 'vx_av' | 'vx_disc' | 'vx_fovea', src: RG
       probs[i] = ea / (ea + eb);
       probs[S * S + i] = eb / (ea + eb);
     }
-    const up = upsample(probs, 2, S, S, VX, VX);
-    const labels = largestRegion(argmax(up, 2, VX * VX), VX, VX);  // 1 = disc, as AutoMorph's disc label
+    const labels = argmax(upsample(probs, 2, S, S, VX, VX), 2, VX * VX);  // 1 = disc, as AutoMorph's disc label
     return [{ map: { width: VX, height: VX, labels }, timing: timing(pre, performance.now() - t1) }, [labels.buffer]];
   }
   const a = await run('vx_fovea', small, [1, 3, S, S], 'Fovea');

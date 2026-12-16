@@ -30,6 +30,7 @@ const SECTIONS: Array<{ id: string; title: string; groups: NodeGroup[] }> = [
   { id: 'automorph', title: 'AutoMorph V2', groups: ['m0', 'm1', 'm2', 'm3'] },
   { id: 'vascx', title: 'VascX', groups: ['vascx'] },
   { id: 'view', title: 'View', groups: ['view'] },
+  { id: 'tgen', title: 'TGen', groups: ['tgen'] },
   { id: 'server', title: 'Server · full model', groups: ['server'] },
   { id: 'study', title: 'Study sheet', groups: ['study'] },
 ];

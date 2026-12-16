@@ -14,6 +14,9 @@ import type { NodeValue, Table, TableValue } from './values';
 export function recordsTable(records: PhotoRecord[], timing: boolean, title = 'Results'): Table {
   const m1 = [...new Set(records.flatMap((r) => Object.keys(r.quality)))];
   const m3 = [...new Set(records.flatMap((r) => Object.keys(r.features)))];
+  // the official VascX's biomarkers, under its own column names, in its order
+  const vx = [...new Set(records.flatMap((r) => Object.keys(r.vascx ?? {})))];
+  const vxColumns = (id: string) => records.find((r) => r.vascx?.[id])?.vascx![id].columns ?? [];
   // segmentation measures, named after their step: vessel_Vessel_share, av_Artery_share, fovea_Fovea_x, ...
   const extra = [...new Set(records.flatMap((r) => Object.entries(r.measures ?? {}).flatMap(([id, m]) => Object.keys(m).map((k) => `${id}_${k}`))))];
   const extraValue = (r: PhotoRecord, col: string) => {
@@ -27,6 +30,7 @@ export function recordsTable(records: PhotoRecord[], timing: boolean, title = 'R
     'Name',
     ...m1.flatMap((id) => ['Quality', 'P_good', 'P_usable', 'P_reject', 'Gradable'].map((c) => tag(m1, id, c))),
     ...m3.flatMap((id) => ['Centred_on', ...FEATURE_ORDER].map((c) => tag(m3, id, c))),
+    ...vx.flatMap((id) => vxColumns(id).map((c) => tag(vx, id, c))),
     ...extra,
     ...(timing ? ['Seconds', 'Error'] : []),
   ];
@@ -37,6 +41,7 @@ export function recordsTable(records: PhotoRecord[], timing: boolean, title = 'R
       const f = r.features[id];
       return f ? [f.centredOn, ...FEATURE_ORDER.map((k) => { const v = f.features[k]; return v == null ? '' : pyRepr(v); })] : new Array(1 + FEATURE_ORDER.length).fill('');
     }),
+    ...vx.flatMap((id) => vxColumns(id).map((c) => { const v = r.vascx?.[id]?.values[c]; return v == null ? '' : pyRepr(v); })),
     ...extra.map((col) => extraValue(r, col)),
     ...(timing ? [(r.ms / 1000).toFixed(1), r.error ?? ''] : []),
   ].map(String));
@@ -45,10 +50,11 @@ export function recordsTable(records: PhotoRecord[], timing: boolean, title = 'R
 
 /** The numbers of one photo's connected steps, kept as a folder run keeps them. */
 function recordOf(name: string, sources: Array<{ from: string; value: NodeValue }>): PhotoRecord {
-  const record: PhotoRecord = { path: name, status: 'done', ms: 0, quality: {}, features: {}, measures: {} };
+  const record: PhotoRecord = { path: name, status: 'done', ms: 0, quality: {}, features: {}, measures: {}, vascx: {} };
   for (const { from, value: v } of sources) {
     if (v.kind === 'quality') record.quality[from] = v.result;
     if (v.kind === 'features') record.features[from] = { features: v.result.features, centredOn: v.result.centredOn, gradable: v.gradable };
+    if (v.kind === 'vascx') record.vascx![from] = { columns: v.columns, values: v.photo.biomarkers ?? {} };
     const m = measures(v);
     if (m) record.measures![from] = m;
   }
@@ -64,7 +70,7 @@ export async function resultsTable(ctx: RunContext): Promise<Record<string, Node
   if (ctx.cohort) {
     const ids = new Set(ctx.cohort.sources.map((s) => s.id));
     const pick = <T,>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).filter(([id]) => ids.has(id)));
-    const records = ctx.cohort.records.map((r) => ({ ...r, quality: pick(r.quality), features: pick(r.features), measures: pick(r.measures ?? {}) }));
+    const records = ctx.cohort.records.map((r) => ({ ...r, quality: pick(r.quality), features: pick(r.features), measures: pick(r.measures ?? {}), vascx: pick(r.vascx ?? {}) }));
     name = 'folder';
     tables.push({ ...recordsTable(records, true, 'Results, one row per photograph'), note: `${records.length} of ${ctx.cohort.total} photographs` });
   } else {

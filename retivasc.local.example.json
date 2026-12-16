@@ -16,12 +16,17 @@
     "model": "openai/gpt6_luna",
     "key_env": "RETIVASC_REPORT_KEY",
     "key_file": "~/.config/lab-llm/apps/retivasc.key",
-    "origins": ["https://retinal-research.github.io"],
+    "origins": [
+      "https://retinal-research.github.io"
+    ],
     "window_seconds": 1,
     "per_window": 1,
     "max_running": 3,
     "ip_dollars_per_day": 1.0,
     "dollars_per_day": 10.0,
     "max_tokens": 32000
-  }
+  },
+  "vascx": "the `vascx` command of an installed retinalysis-vascx (PolyForm Noncommercial; install it on its own); empty: `vascx` on the PATH",
+  "vascx_device": "cpu",
+  "vascx_feature_set": "full_v3"
 }

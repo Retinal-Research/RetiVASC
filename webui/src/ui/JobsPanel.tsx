@@ -27,7 +27,7 @@ export function JobsPanel() {
       {jobs.slice(0, 12).map((j) => (
         <div key={j.id} className={`job st-${j.status}`}>
           <button className="job-head" onClick={() => setOpen(open === j.id ? null : j.id)}>
-            <span className="job-title">{j.kind === 'sheet' ? 'Sheet' : 'Analysis'} · {j.title}</span>
+            <span className="job-title">{j.kind === 'vascx' ? j.title : `${j.kind === 'sheet' ? 'Sheet' : 'Analysis'} · ${j.title}`}</span>
             <span className="job-status">{j.status === 'running' || j.status === 'queued' ? j.progress.step : j.status}</span>
           </button>
           {(j.status === 'running' || j.status === 'queued') && (

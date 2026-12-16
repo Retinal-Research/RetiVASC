@@ -1,3 +1,5 @@
+import { VascxView } from './VascxPanel';
+import { TgenView } from './TgenPanel';
 import { useState, type ReactNode } from 'react';
 import { QUALITY_CLASSES } from '../automorph/types';
 import { GROUP_LABEL, SPECS } from '../engine/specs';
@@ -76,6 +78,16 @@ export function Inspector({ node }: { node?: StudioNode }) {
   }
 
   const spec = SPECS[node.data.type];
+  if (!spec) {
+    return (
+      <aside className="inspector">
+        <div className="inspector-empty">
+          <h2>Unknown step</h2>
+          <p>“{node.data.type}” is not in this version of RetiVASC (it comes from an older saved workflow). Delete it, or press Reset.</p>
+        </div>
+      </aside>
+    );
+  }
   const outputs = studio.executor.outputs(node.id);
   const inputs = studio.executor.inputs(node.id);
   const out = firstOutput(outputs);
@@ -84,7 +96,7 @@ export function Inspector({ node }: { node?: StudioNode }) {
 
   let base: ImageBitmap | undefined;
   let layerValues: Array<[LayerKind, LayerValue]> = [];
-  if (out?.kind === 'fundus' || out?.kind === 'm0') base = before && out.kind === 'm0' && out.before ? out.before : out.preview;
+  if (out?.kind === 'fundus' || out?.kind === 'm0') base = before && out.before ? out.before : out.preview;
   else if (out && 'base' in out) base = out.base.preview;
   if (isLayer(out)) layerValues = [[out.kind, out]];
   if (node.data.type === 'view.overlay' && inputs) {
@@ -103,7 +115,11 @@ export function Inspector({ node }: { node?: StudioNode }) {
 
   const details: Array<[string, ReactNode]> = [];
   let footnote: string | undefined;
-  if (out?.kind === 'fundus') {
+  if (out?.kind === 'fundus' && out.made === 'grip') {
+    details.push(['From', out.source], ['Size', `${out.width} × ${out.height} px`], ['Enhancement', 'GRiP-v6 (statistics only, no neural network)'],
+      ['Time', ms(out.ms ?? 0)]);
+    footnote = "GRiP-v6, the lab's statistical enhancement, on the photo's field of view as AutoMorph's M0 finds it, put back into the photo: the same size as the photo, black outside the field of view, so it can stand in for it. A low-rank background from the photo in polar coordinates, the vessel detail lifted, brightness and colour brought to the level of good photos, then tone and a light CLAHE. The same as its Python original run at that size: no further apart than two runs of the original are. Use “Before” to compare.";
+  } else if (out?.kind === 'fundus') {
     const sample = studio.samples.find((s) => `sample:${s.file}` === node.data.params.source);
     details.push(['File', out.name], ['Size', `${out.width} × ${out.height} px`]);
     if (sample) {
@@ -254,6 +270,44 @@ export function Inspector({ node }: { node?: StudioNode }) {
       </aside>
     );
   }
+  if (out?.kind === 'vascx' || node.data.type === 'server.vascx') {
+    const st = node.data.state;
+    return (
+      <aside className="inspector">
+        {head}
+        <div className="iscroll">
+          {st.status === 'running' ? (
+            <SheetProgress message={st.message} fraction={st.fraction} />
+          ) : out?.kind === 'vascx' ? (
+            <VascxView value={out} full />
+          ) : (
+            <p className="footnote">The photo is sent to the RetiVASC server, which runs the official VascX unmodified: its preprocessing and models, then all the biomarkers of its full_v3 set (101 columns), as the original gives them.</p>
+          )}
+          {st.status === 'error' && <p className="error">{st.message}</p>}
+        </div>
+      </aside>
+    );
+  }
+  if (out?.kind === 'tgen' || node.data.type === 'tgen.check') {
+    const st = node.data.state;
+    return (
+      <aside className="inspector">
+        {head}
+        <div className="iscroll">
+          {out?.kind === 'tgen' ? (
+            <TgenView value={out} full />
+          ) : (
+            <p className="footnote">
+              For the photos TGen could not grade. AutoMorph v2 grades each original (M0, M1), GRiP-v6 enhances it, and AutoMorph
+              v2 grades the enhanced photo. Enhancing can draw vessels that are not there, so after the last photo you check every
+              photo the enhancement rescued, here; only the ones you mark real go into the zip for TGen. Everything stays on this computer.
+            </p>
+          )}
+          {st.status === 'error' && <p className="error">{st.message}</p>}
+        </div>
+      </aside>
+    );
+  }
   if (out?.kind === 'sheet' || node.data.type === 'study.sheet') {
     const st = node.data.state;
     return (
@@ -276,7 +330,7 @@ export function Inspector({ node }: { node?: StudioNode }) {
     <aside className="inspector">
       {head}
       <ImageView base={base} layers={shown} opacity={opacity} empty={node.data.state.status === 'blocked' ? node.data.state.message : undefined} />
-      {out?.kind === 'm0' && out.before && (
+      {(out?.kind === 'm0' || out?.kind === 'fundus') && out.before && (
         <div className="legend">
           <button className={`chip ${before ? '' : 'on'}`} onClick={() => setBefore(false)}>After</button>
           <button className={`chip ${before ? 'on' : ''}`} onClick={() => setBefore(true)}>Before</button>
