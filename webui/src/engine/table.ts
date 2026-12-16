@@ -8,7 +8,8 @@ import { FEATURE_ORDER } from '../ui/FeaturesPanel';
 import type { PhotoRecord } from './folder';
 import type { RunContext } from './specs';
 import { measures } from './summary';
-import type { NodeValue, Table, TableValue } from './values';
+import { withTgen } from './tgen';
+import type { NodeValue, Table, TableValue, TgenValue } from './values';
 
 /** One row per photo; with timing, the seconds each took and its error, as a folder run has them. */
 export function recordsTable(records: PhotoRecord[], timing: boolean, title = 'Results'): Table {
@@ -67,18 +68,20 @@ const hasNumbers = (t: Table) => t.columns.length > 1 && t.rows.length > 0;
 export async function resultsTable(ctx: RunContext): Promise<Record<string, NodeValue>> {
   const tables: Table[] = [];
   let name = 'photo';
+  // a TGen step adds TGen's grade and the rescue outcome to every photo's row
+  const tgen = (ctx.many?.results ?? []).flatMap(({ value: v }) => (v.kind === 'tgen' ? [v as TgenValue] : []));
   if (ctx.cohort) {
     const ids = new Set(ctx.cohort.sources.map((s) => s.id));
     const pick = <T,>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).filter(([id]) => ids.has(id)));
     const records = ctx.cohort.records.map((r) => ({ ...r, quality: pick(r.quality), features: pick(r.features), measures: pick(r.measures ?? {}), vascx: pick(r.vascx ?? {}) }));
     name = 'folder';
-    tables.push({ ...recordsTable(records, true, 'Results, one row per photograph'), note: `${records.length} of ${ctx.cohort.total} photographs` });
+    tables.push({ ...withTgen(recordsTable(records, true, 'Results, one row per photograph'), tgen), note: `${records.length} of ${ctx.cohort.total} photographs` });
   } else {
     const sources = ctx.many?.results ?? [];
     const base = sources.map(({ value: v }) => ('base' in v ? v.base : v.kind === 'm0' ? v : undefined)).find(Boolean);
     const photo = sources.find(({ value: v }) => v.kind === 'fundus')?.value;
     name = photo?.kind === 'fundus' ? photo.name : base?.source ?? 'photo';
-    tables.push(recordsTable([recordOf(name, sources)], false));
+    tables.push(withTgen(recordsTable([recordOf(name, sources)], false), tgen));
   }
   // tables an AI report wrote for this step
   for (const { value: v } of ctx.many?.results ?? []) {
