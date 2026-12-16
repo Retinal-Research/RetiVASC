@@ -20,6 +20,48 @@ const photo = (y: number) => ({ id: 'photo', type: 'input.fundus', position: { x
 const m0 = (y: number) => ({ id: 'm0', type: 'automorph.m0', position: { x: 340, y } });
 const link = (source: string, sourceHandle: string, target: string, targetHandle: string) => ({ source, sourceHandle, target, targetHandle });
 
+const serverVascx: WorkflowFile = {
+  format: 'retivasc-studio/1',
+  id: 'vascx-server',
+  section: 'server',
+  name: 'VascX · official, on the server',
+  description: 'Server: the official VascX, unmodified: its models, then all its biomarkers (full_v3, 101 columns), as the original gives them.',
+  nodes: [
+    photo(0),
+    { id: 'vascx', type: 'server.vascx', position: { x: 340, y: 0 } },
+    { id: 'table', type: 'view.table', position: { x: 760, y: 0 } },
+  ],
+  edges: [link('photo', 'image', 'vascx', 'image'), link('vascx', 'vascx', 'table', 'results')],
+};
+
+/** For the photos TGen could not grade: AutoMorph grades each original, GRiP-v6 enhances it, AutoMorph grades
+ *  the enhanced photo, and a person checks every photo that only the enhancement made gradable. */
+const tgen: WorkflowFile = {
+  format: 'retivasc-studio/1',
+  id: 'tgen',
+  name: 'TGen Rescue',
+  description: "The photos TGen could not grade, in this browser: grade each one, enhance it with GRiP-v6, grade it again, then check by eye every photo the enhancement rescued before it goes back to TGen.",
+  nodes: [
+    { id: 'folder', type: 'input.folder', position: { x: 0, y: 200 } },
+    { id: 'm0', type: 'automorph.m0', position: { x: 340, y: 200 } },
+    { id: 'm1', type: 'automorph.m1', position: { x: 690, y: 0 } },
+    { id: 'grip', type: 'retivasc.grip', position: { x: 690, y: 400 } },
+    { id: 'm0e', type: 'automorph.m0', position: { x: 1040, y: 400 } },
+    { id: 'm1e', type: 'automorph.m1', position: { x: 1390, y: 400 } },
+    { id: 'check', type: 'tgen.check', position: { x: 1740, y: 120 } },
+  ],
+  edges: [
+    link('folder', 'image', 'm0', 'image'),
+    link('m0', 'image', 'm1', 'image'),
+    link('folder', 'image', 'grip', 'image'),
+    link('grip', 'image', 'm0e', 'image'),
+    link('m0e', 'image', 'm1e', 'image'),
+    link('m1', 'quality', 'check', 'before'),
+    link('m1e', 'quality', 'check', 'after'),
+    link('grip', 'image', 'check', 'enhanced'),
+  ],
+};
+
 const studySheet: WorkflowFile = {
   format: 'retivasc-studio/1',
   section: 'server',
@@ -134,7 +176,7 @@ const vascx: WorkflowFile = {
   id: 'vascx',
   section: 'pipeline',
   name: 'VascX',
-  description: 'VascX (Eyened, Rotterdam): its own field-of-view crop, then vessels, arteries/veins, the optic disc and the fovea.',
+  description: "VascX (Eyened, Rotterdam) in this browser: its own field-of-view crop, then vessels, arteries/veins, the optic disc and the fovea, the same as the official VascX gives them. Its biomarkers come from the official VascX on the RetiVASC server.",
   nodes: [
     photo(560),
     { id: 'prep', type: 'vascx.prep', position: { x: 340, y: 560 } },
@@ -177,6 +219,7 @@ export const WORKFLOWS: WorkflowFile[] = [
   automorph,
   vascx,
   custom,
+  tgen,
   {
     format: 'retivasc-studio/1',
     section: 'single',
@@ -224,6 +267,6 @@ export const WORKFLOWS: WorkflowFile[] = [
       link('disc', 'disc', 'view', 'disc'),
     ],
   },
-  serverFull,
+  serverFull, serverVascx,
   studySheet,
 ];

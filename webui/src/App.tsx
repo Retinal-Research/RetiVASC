@@ -113,6 +113,17 @@ function savedParams(p: Record<string, unknown>): Record<string, unknown> {
 }
 
 const isEdits = (v: unknown): v is Record<string, WorkflowFile> => !!v && typeof v === 'object' && !Array.isArray(v);
+/** A remembered workflow this version can still show: every step type exists and every connection still fits
+ *  (an older version's steps or ports may differ). */
+const usable = (wf: WorkflowFile | undefined): wf is WorkflowFile => {
+  if (!wf || !Array.isArray(wf.nodes) || !Array.isArray(wf.edges) || !wf.nodes.every((n) => !!SPECS[n.type])) return false;
+  const types = new Map(wf.nodes.map((n) => [n.id, n.type]));
+  return wf.edges.every((e) => {
+    const from = SPECS[types.get(e.source) ?? '']?.outputs.find((p) => p.id === e.sourceHandle);
+    const to = SPECS[types.get(e.target) ?? '']?.inputs.find((p) => p.id === e.targetHandle);
+    return !!from && !!to && (from.type === 'any' || acceptsType(to, from.type));
+  });
+};
 
 /** A step and every step it needs, directly or not. */
 function upstream(edges: Edge[], start: string): Set<string> {
@@ -164,7 +175,7 @@ export function App() {
   nameRef.current = name;
   // each library workflow as the person left it: switching away and back keeps their changes (with their photo, until the
   // page closes), and the browser keeps them across visits; Reset goes back to the default
-  const kept = useRef(new Map(Object.entries(recall('workflow-edits', {}, isEdits))));
+  const kept = useRef(new Map(Object.entries(recall('workflow-edits', {}, isEdits)).filter(([, wf]) => usable(wf))));
   const [view, setViewMode] = useState<View>(viewOf);
   // the launch screen while the engine starts, each time the canvas opens
   const [launching, setLaunching] = useState(() => viewOf() === 'studio');
@@ -280,7 +291,8 @@ export function App() {
   const switchTo = useCallback((wf: WorkflowFile) => {
     if (nodesRef.current.length && WORKFLOWS.some((w) => w.name === nameRef.current)) kept.current.set(nameRef.current, current(true));
     const left = kept.current.get(wf.name);
-    load(left ? { ...wf, nodes: left.nodes, edges: left.edges } : wf);
+    if (left && !usable(left)) kept.current.delete(wf.name);
+    load(usable(left) ? { ...wf, nodes: left.nodes, edges: left.edges } : wf);
   }, [current, load]);
 
   /** Back to the library's default of the workflow on the canvas. */

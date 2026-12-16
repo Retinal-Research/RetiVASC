@@ -1,8 +1,8 @@
-// RetiVASC's QR code, drawn as a retina (the design in _todo/retina-qr/final, chosen by Hao): a standard QR
+// RetiVASC's QR code, drawn as a retina (the design in _done/retina-qr/final, chosen by Hao): a standard QR
 // code with error correction H, round dots fading from the theme's deep rose to a mist grey, three flat
 // "eyes" for the finder patterns, and in the middle a pane of frosted glass floating over the code with an
 // R drawn as vessels (the optic disc in coral). The pane covers about 8% of the code, which H recovers.
-// Checked with WeChat's, ZXing's and OpenCV's readers (see _todo/retina-qr/check.py). Also the plain black
+// Checked with WeChat's, ZXing's and OpenCV's readers (see _done/retina-qr/check.py). Also the plain black
 // and white code, for print.
 
 import qrcode from 'qrcode-generator';

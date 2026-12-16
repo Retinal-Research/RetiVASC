@@ -215,7 +215,7 @@ export class Executor {
             onState(node.id, { status: 'idle', message: 'Stopped · it runs after the last photo', version: this.version });
           } else {
             const run = this.folderRun!;
-            const sources = edges.filter((e) => e.target === node.id).map((e) => ({ id: e.source, type: this.types.get(e.source) ?? '' }));
+            const sources = edges.filter((e) => e.target === node.id).map((e) => ({ id: e.source, type: this.types.get(e.source) ?? '', port: e.targetHandle }));
             const cohort: Cohort = { total: run.photos.length, records: [...run.records.values()], sources };
             this.count(tally, await this.step(node, edges, finished, onState, undefined, cohort));
           }
@@ -368,7 +368,7 @@ export class Executor {
         if (stopped) break;
         // whatever finished is kept; a photo where nothing gave numbers counts as failed (and is retried on resume)
         const record = this.collect(photo.path, steps.filter((n) => photoFinished.has(n.id)), performance.now() - t, failed);
-        const numbers = Object.keys(record.quality).length + Object.keys(record.features).length + Object.keys(record.measures ?? {}).length;
+        const numbers = Object.keys(record.quality).length + Object.keys(record.features).length + Object.keys(record.measures ?? {}).length + Object.keys(record.vascx ?? {}).length;
         if (failed && !numbers) record.status = 'error';
         const next = new Map(this.folderRun.records).set(photo.path, record);
         if (record.status === 'done') void saveRecord(key, record);
@@ -382,12 +382,14 @@ export class Executor {
 
   /** The small results of one photo: every M1 grade and every M3 feature set downstream of the folder. */
   private collect(path: string, steps: GraphNode[], ms: number, error?: string): PhotoRecord {
-    const record: PhotoRecord = { path, status: 'done', ms, error, quality: {}, features: {}, measures: {} };
+    const record: PhotoRecord = { path, status: 'done', ms, error, quality: {}, features: {}, measures: {}, vascx: {}, images: {} };
     for (const n of steps) {
       if (!this.records.has(n.id)) continue;
       for (const v of Object.values(this.records.get(n.id)?.outputs ?? {})) {
         if (v.kind === 'quality') record.quality[n.id] = v.result;
         if (v.kind === 'features') record.features[n.id] = { features: v.result.features, centredOn: v.result.centredOn, gradable: v.gradable };
+        if (v.kind === 'vascx') record.vascx![n.id] = { columns: v.columns, values: v.photo.biomarkers ?? {} };
+        if (v.kind === 'fundus' && v.files) record.images![n.id] = v.files;
         const m = measures(v);
         if (m) record.measures![n.id] = m;
       }

@@ -2,17 +2,19 @@
 // worker; the canvas only wires them together.
 
 import { engine } from '../runtime/engine';
-import type { EnhanceOutput, FoveaOutput, ImageHandle, LabelOutput, M0Output, M3Output, ModelKey, ModelNeed, Progress, QualityOutput, RetiFlowOutput, RRWNetOutput, VascxPrepOutput, VesselOutput } from '../runtime/protocol';
+import type { EnhanceOutput, FoveaOutput, GripOutput, ImageHandle, LabelOutput, M0Output, M3Output, ModelKey, ModelNeed, Progress, QualityOutput, RetiFlowOutput, RRWNetOutput, VascxPrepOutput, VesselOutput } from '../runtime/protocol';
 import type { BatchItem } from './executor';
 import { readSource } from './sources';
 import { fovShare } from './summary';
 import type { M0Value, NodeValue, PortType } from './values';
-import { serverAnalyze, studyPhotos, studySheet } from './study';
+import { serverAnalyze, serverVascx, studyPhotos, studySheet } from './study';
+import { getPicked } from '../server/api';
+import { readList, tgenValue } from './tgen';
 import type { Cohort } from './facts';
 import { aiReport } from './report';
 import { resultsTable } from './table';
 
-export type NodeGroup = 'input' | 'm0' | 'retivasc' | 'm1' | 'm2' | 'm3' | 'vascx' | 'view' | 'ai' | 'server' | 'study';
+export type NodeGroup = 'input' | 'm0' | 'retivasc' | 'm1' | 'm2' | 'm3' | 'vascx' | 'view' | 'ai' | 'tgen' | 'server' | 'study';
 
 export interface PortSpec {
   id: string;
@@ -96,6 +98,7 @@ export const GROUP_LABEL: Record<NodeGroup, string> = {
   vascx: 'VascX',
   view: 'View',
   ai: 'AI',
+  tgen: 'TGen',
   server: 'Server · full model',
   study: 'Study sheet',
 };
@@ -168,6 +171,27 @@ const specs: NodeSpec[] = [
       const out = await engine.call<EnhanceOutput>({ op: 'enhance', imageId: base.imageId, quick: !!ctx.params.quick }, ctx.progress);
       // the same square and field of view as the input, so every later step works as without enhancement
       return { image: { ...base, kind: 'm0', imageId: out.imageId, preview: out.preview, ms: out.ms, timing: out.timing, made: 'enhanced', before: base.preview, hires: undefined } };
+    },
+  },
+  {
+    // a photo in, the enhanced photo out, the same size: it stands in for the photo, and AutoMorph grades it as it
+    // grades any photo (M0 crops it, M1 grades it)
+    type: 'retivasc.grip',
+    title: 'Enhance · GRiP-v6',
+    subtitle: "The lab's statistical enhancement, no neural network; the same size as the photo",
+    group: 'retivasc',
+    inputs: [{ id: 'image', label: 'photo', type: 'fundus' }],
+    outputs: [{ id: 'image', label: 'enhanced photo', type: 'fundus' }],
+    async run(ctx) {
+      const src = ctx.inputs.image;
+      if (!src || src.kind !== 'fundus') throw new Error('expects a fundus photo');
+      const out = await engine.call<GripOutput>({ op: 'grip', imageId: src.imageId }, ctx.progress);
+      return {
+        image: {
+          kind: 'fundus', imageId: out.imageId, width: out.width, height: out.height, preview: out.preview, name: src.name, source: src.source,
+          made: 'grip', before: src.preview, ms: out.ms, files: { enhanced: out.png, original: out.original },
+        },
+      };
     },
   },
   {
@@ -438,6 +462,36 @@ const specs: NodeSpec[] = [
     run: aiReport,
   },
   {
+    // after a Photo folder it runs once, after the last photo, on what was kept of each one
+    type: 'tgen.check',
+    title: 'TGen · check rescued photos',
+    subtitle: 'Which photos enhancing makes gradable; check each by eye; download for TGen',
+    group: 'tgen',
+    cohort: true,
+    inputs: [
+      { id: 'before', label: 'grade · original', type: 'quality' },
+      { id: 'after', label: 'grade · enhanced', type: 'quality' },
+      { id: 'enhanced', label: 'enhanced photo', type: 'fundus' },
+    ],
+    outputs: [{ id: 'tgen', label: 'check', type: 'tgen' }],
+    async run(ctx) {
+      const listFile = getPicked(String(ctx.params.listId ?? ''))?.[0];
+      const listed = await readList(listFile);
+      if (ctx.cohort) {
+        const from = (port: string) => ctx.cohort!.sources.find((s) => s.port === port)?.id;
+        const [b, a, e] = [from('before'), from('after'), from('enhanced')];
+        const photos = ctx.cohort.records.map((r) => ({ path: r.path, before: b ? r.quality[b] : undefined, after: a ? r.quality[a] : undefined, files: e ? r.images?.[e] : undefined }));
+        return { tgen: tgenValue(photos, listed, listFile?.name) };
+      }
+      const { before, after, enhanced } = ctx.inputs;
+      if (enhanced?.kind !== 'fundus') throw new Error('connect the enhanced photo');
+      return {
+        tgen: tgenValue([{ path: enhanced.name, before: before?.kind === 'quality' ? before.result : undefined,
+          after: after?.kind === 'quality' ? after.result : undefined, files: enhanced.files }], listed, listFile?.name),
+      };
+    },
+  },
+  {
     type: 'server.analyze',
     title: 'AutoMorph v2 · full analysis',
     subtitle: 'All ensemble members, 72 features, on the server',
@@ -445,6 +499,15 @@ const specs: NodeSpec[] = [
     inputs: [{ id: 'image', label: 'photo', type: 'fundus' }],
     outputs: [{ id: 'analysis', label: 'results', type: 'analysis' }],
     run: serverAnalyze,
+  },
+  {
+    type: 'server.vascx',
+    title: 'VascX · official, on the server',
+    subtitle: "VascX's own models and all its biomarkers (full_v3), as the original gives them",
+    group: 'server',
+    inputs: [{ id: 'image', label: 'photo', type: 'fundus' }],
+    outputs: [{ id: 'vascx', label: 'results', type: 'vascx' }],
+    run: serverVascx,
   },
   {
     type: 'study.photos',

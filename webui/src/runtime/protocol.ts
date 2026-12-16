@@ -87,6 +87,10 @@ export interface VascxPrepOutput extends ImageHandle {
 /** The fovea in the 1024 x 1024 VascX image. */
 export interface FoveaOutput { x: number; y: number; size: number; timing: Timing }
 
+/** GRiP-v6 on a photo: the enhanced photo at the photo's size (kept in the worker for the next steps), and for the
+ *  TGen check the enhanced photo as PNG and the photo it started from as JPEG, to keep with the photo. */
+export interface GripOutput extends ImageHandle { ms: number; png: Blob; original: Blob }
+
 /** An enhanced copy of an M0 image, the same size; geometry is unchanged. */
 export interface EnhanceOutput extends ImageHandle { ms: number; timing: Timing }
 
@@ -133,6 +137,7 @@ export type EngineOp =
   | { op: 'vx_prep'; imageId: string }
   | { op: 'vx_vessel' | 'vx_av' | 'vx_disc' | 'vx_fovea'; imageId: string }
   | { op: 'enhance'; imageId: string; quick?: boolean }
+  | { op: 'grip'; imageId: string }
   | { op: 'rrwnet'; imageId: string }
   | { op: 'retiflow'; size: number; av3: Uint8Array }
   | { op: 'release'; ids: string[] };

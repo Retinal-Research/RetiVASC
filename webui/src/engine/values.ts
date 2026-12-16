@@ -1,3 +1,4 @@
+import type { VascxPhoto } from '../server/api';
 import type { LabelMap, M0Geometry, QualityResult } from '../automorph/types';
 import type { Timing } from '../runtime/protocol';
 import type { PhotoResult } from '../server/api';
@@ -12,6 +13,11 @@ export interface FundusValue {
   preview: ImageBitmap;
   /** where the bytes came from (sample or opened file), so a server step can send the original */
   source: string;
+  /** made by GRiP-v6 from an M0 crop: that crop (for Before / After), the time, and both as files for the TGen check */
+  made?: 'grip';
+  before?: ImageBitmap;
+  ms?: number;
+  files?: { enhanced: Blob; original: Blob };
 }
 
 export interface M0Value {
@@ -91,6 +97,44 @@ export interface AnalysisValue {
   kind: 'analysis';
   jobId: string;
   photo: PhotoResult;
+}
+
+/** The official VascX (its models, then its biomarkers) on the RetiVASC server, for one photo. */
+export interface VascxValue {
+  kind: 'vascx';
+  jobId: string;
+  featureSet: string;
+  /** VascX's biomarker columns, in its order, and their display names */
+  columns: string[];
+  names: Record<string, string>;
+  photo: VascxPhoto;
+}
+
+/** One photo of the TGen check: the partner's ID for it, both grades, what happened, and its pictures. */
+export interface TgenPhoto {
+  path: string;
+  /** TGen's image_id when the photo is on its list, else the file name */
+  imageId: string;
+  mlabId: string;
+  listedQuality: string;
+  inList: boolean;
+  before: QualityResult | null;
+  after: QualityResult | null;
+  /** rescued: gradable only after enhancing; not_prepared: no field of view found, or a step failed */
+  status: 'rescued' | 'still_failed' | 'gradable_as_is' | 'not_prepared';
+  files?: { enhanced: Blob; original: Blob };
+}
+
+/** The TGen check: every photo of the folder (or the one photo), and the listed photos the folder lacks. */
+export interface TgenValue {
+  kind: 'tgen';
+  /** names this folder, so a person's checks are kept with it in this browser */
+  key: string;
+  photos: TgenPhoto[];
+  missing: Array<{ imageId: string; mlabId: string; listedQuality: string }>;
+  counts: Record<TgenPhoto['status'] | 'missing', number>;
+  /** the list's file name, when one was chosen */
+  list?: string;
 }
 
 export type CheckResult = 'PASS' | 'FAIL' | 'BLOCKED' | 'WARN' | 'DEFERRED';
@@ -185,5 +229,5 @@ export interface TableValue {
   tables: Table[];
 }
 
-export type NodeValue = FundusValue | M0Value | QualityValue | VesselValue | ArteryVeinValue | DiscCupValue | FoveaValue | RunValue | SheetValue | AnalysisValue | FeaturesValue | AVProbValue | BifurcationsValue | ReportValue | TableValue;
+export type NodeValue = FundusValue | M0Value | QualityValue | VesselValue | ArteryVeinValue | DiscCupValue | FoveaValue | RunValue | SheetValue | AnalysisValue | VascxValue | TgenValue | FeaturesValue | AVProbValue | BifurcationsValue | ReportValue | TableValue;
 export type PortType = NodeValue['kind'];

@@ -12,7 +12,7 @@ export interface StatSample { t: number; cpu: number; mem_used: number; mem_tota
 export interface ServerStats { host: string; queued: number; running: boolean; last_run: { seconds: number; photos: number } | null; samples: StatSample[] }
 export interface JobProgress { step: string; fraction: number | null }
 export interface JobView {
-  id: string; owner: string; kind: 'analyze' | 'sheet'; title: string; created: string;
+  id: string; owner: string; kind: 'analyze' | 'sheet' | 'vascx'; title: string; created: string;
   status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
   started: string | null; finished: string | null; error: string | null; progress: JobProgress;
 }
@@ -23,7 +23,17 @@ export interface PhotoResult {
   features: Record<string, number | null> | null;
   images: Partial<Record<'photo' | 'vessels' | 'artery_vein' | 'disc', string>>;
 }
-export interface JobDetail extends JobView { result: { photos?: PhotoResult[]; files?: string[]; deliverable?: boolean; summary?: unknown; photos_in_run?: number } }
+/** One photo of a VascX job: the official VascX's biomarkers (by its column names) and its pictures. */
+export interface VascxPhoto {
+  name: string; stem: string;
+  biomarkers: Record<string, number | null> | null;
+  images: Partial<Record<'overlay' | 'photo' | 'vessels' | 'artery_vein' | 'disc', string>>;
+}
+export interface JobDetail extends JobView {
+  result: { photos?: PhotoResult[]; files?: string[]; deliverable?: boolean; summary?: unknown; photos_in_run?: number;
+    /** a VascX job: its photos, its columns in its order, their display names and the feature set */
+    vascx?: VascxPhoto[]; columns?: string[]; names?: Record<string, string>; feature_set?: string };
+}
 
 export class ServerError extends Error {
   constructor(public status: number, message: string) { super(message); }

@@ -80,6 +80,10 @@ export interface PhotoRecord {
   features: Record<string, { features: Record<string, number | null>; centredOn: M3Result['centredOn']; gradable?: boolean }>;
   /** by node id: simple measures of each segmentation and the fovea (engine/summary.ts) */
   measures?: Record<string, Record<string, number>>;
+  /** by node id: the official VascX's biomarkers, its columns in its order */
+  vascx?: Record<string, { columns: string[]; values: Record<string, number | null> }>;
+  /** by node id: GRiP-v6's enhanced photo (PNG) and the crop it started from (JPEG), for the TGen check */
+  images?: Record<string, { enhanced: Blob; original: Blob }>;
 }
 
 const DB_NAME = 'retivasc-folders';

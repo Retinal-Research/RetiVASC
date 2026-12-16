@@ -4,11 +4,13 @@ one job at a time, in the order submitted.
   job.json      what was asked, by whom, current status and result summary
   input/        uploaded photos (and the sheet template for a sheet job)
   automorph/    the staged AutoMorph v2 run (images/, Results/, logs)
+  vascx/        the staged VascX run (images/, seg/, report/, log)
   out/          files for download (Excel sheet, change log, audit report, …)
   log.txt       the job's own log
 
 Kinds:
   analyze  photos -> full AutoMorph v2 (M0–M3) -> per-photo quality, images and 72 features
+  vascx    photos -> the official VascX (its models, then its biomarkers) -> per-photo biomarkers and images
   sheet    a photo folder (+ a sheet template) -> AutoMorph v2 -> filled sheet + audit;
            it may reuse the run of an earlier finished job instead of running AutoMorph again
 """
@@ -29,7 +31,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import automorph, devices
+from . import automorph, devices, vascx
 from .automorph import FEATURES, load_manifest, stage
 
 # AutoMorph log lines look like "[M2 PROGRESS] M2 artery-vein-inference-write: 50/1238 images (4.0%) | …"
@@ -160,6 +162,8 @@ class JobStore:
             return {"step": f"Waiting in the queue (position {pos})" if pos else "Starting", "fraction": 0.0}
         if job.status != "running":
             return {"step": job.status, "fraction": 1.0 if job.status == "done" else None}
+        if job.kind == "vascx":
+            return self._vascx_progress(job)
         step, fraction = "Starting", 0.01
         log = self.path(job.id) / "automorph" / automorph.LOG
         if log.exists():
@@ -202,6 +206,8 @@ class JobStore:
             with open(jdir / "log.txt", "a", encoding="utf-8") as log:
                 if job.kind == "analyze":
                     job.result = self._analyze(job, jdir, log)
+                elif job.kind == "vascx":
+                    job.result = self._vascx(job, jdir, log)
                 elif job.kind == "sheet":
                     job.result = self._sheet(job, jdir, log)
                 else:
@@ -256,6 +262,37 @@ class JobStore:
         _features_csv(jdir / "out" / "features.csv", photos, FEATURES)
         return {"photos": photos, "files": ["features.csv"]}
 
+    def _vascx_progress(self, job: Job) -> dict:
+        log = self.path(job.id) / "vascx" / vascx.LOG
+        text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+        if "calc-biomarkers" in text:
+            return {"step": f"Measuring the VascX biomarkers ({vascx.FEATURE_SET})", "fraction": 0.85}
+        if "run-models" in text:
+            return {"step": "Running the VascX models (quality, vessels, arteries/veins, disc, fovea)", "fraction": 0.3}
+        return {"step": "Starting", "fraction": 0.01}
+
+    def _vascx(self, job: Job, jdir: Path, log) -> dict:
+        data_root = jdir / "vascx"
+        manifest = stage(jdir / "input" / "photos", data_root)
+        log.write(f"{_now()} staged {len(manifest['files'])} photos; running VascX ({vascx.FEATURE_SET}) on {vascx.DEVICE}\n")
+        log.flush()
+        try:
+            vascx.run(data_root)
+        except RuntimeError:
+            log.write(vascx.failure_detail(data_root) + "\n")
+            raise
+        log.write(f"{_now()} VascX finished\n")
+        out = vascx.load(data_root)
+        photos = []
+        for e in manifest["files"]:
+            stem = e["stem"]
+            images = {k: f"{sub}/{stem}.png" for k, sub in vascx.IMAGES.items() if (data_root / "seg" / sub / f"{stem}.png").exists()}
+            photos.append({"name": e["rel_path"], "stem": stem, "biomarkers": out.biomarkers.get(stem), "images": images})
+        (jdir / "out").mkdir(exist_ok=True)
+        _vascx_csv(jdir / "out" / "vascx_biomarkers.csv", photos, out.columns)
+        return {"photos": photos, "columns": out.columns, "names": out.names, "feature_set": vascx.FEATURE_SET,
+                "files": ["vascx_biomarkers.csv"]}
+
     def _sheet(self, job: Job, jdir: Path, log) -> dict:
         # the study-sheet module is optional and installed separately (see SHEET in app.py)
         from retivasc_sheet.__main__ import main as sheet_main
@@ -298,6 +335,18 @@ def _download_order(name: str) -> tuple[int, str]:
         if name.endswith(end):
             return rank + 1, name
     return (0 if name.endswith(".xlsx") else 9), name
+
+
+def _vascx_csv(path: Path, photos: list[dict], columns: list[str]) -> None:
+    """VascX's biomarkers.csv, its columns in its order, with the photos' own names."""
+    import csv
+
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["photo", *columns])
+        for ph in photos:
+            vals = ph["biomarkers"] or {}
+            w.writerow([ph["name"], *["" if vals.get(c) is None else repr(vals[c]) for c in columns]])
 
 
 def _features_csv(path: Path, photos: list[dict], features: list[str]) -> None:

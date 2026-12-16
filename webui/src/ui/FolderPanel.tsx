@@ -25,9 +25,11 @@ function counts(run: FolderRun | undefined, total: number) {
 
 export function FolderBody({ nodeId, params }: { nodeId: string; params: Record<string, unknown> }) {
   const studio = useStudio();
-  // until a folder is chosen, the sample folder that comes with the site
+  // until a folder is chosen, the sample folder that comes with the site; it loads in the background, and a
+  // folder chosen before it arrives is kept
+  const chosen = useRef(false);
   useEffect(() => {
-    if (params.folderId === undefined) void sampleFolder().then((folderId) => studio.setParams(nodeId, { folderId }), () => {});
+    if (params.folderId === undefined) void sampleFolder().then((folderId) => { if (!chosen.current) studio.setParams(nodeId, { folderId }); }, () => {});
   }, [params.folderId, nodeId, studio]);
   const input = useRef<HTMLInputElement>(null);
   const folder = getFolder(params.folderId);
@@ -41,7 +43,7 @@ export function FolderBody({ nodeId, params }: { nodeId: string; params: Record<
         <button className="btn small" disabled={studio.running} onClick={() => input.current?.click()}>Choose a photo folder…</button>
         {/* webkitdirectory: the browser keeps each file's path inside the folder (subject folders matter) */}
         <input ref={input} type="file" hidden multiple {...({ webkitdirectory: '' } as object)}
-               onChange={(e) => { studio.setParams(nodeId, { folderId: addFolder(Array.from(e.target.files ?? [])) }); e.target.value = ''; }} />
+               onChange={(e) => { chosen.current = true; studio.setParams(nodeId, { folderId: addFolder(Array.from(e.target.files ?? [])) }); e.target.value = ''; }} />
       </div>
       {!folder ? (
         <div className="hint">Up to {FOLDER_LIMIT} photos (tif, jpg, png, bmp), subfolders included. They stay on this computer.</div>

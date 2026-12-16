@@ -1,3 +1,5 @@
+import { VascxView } from './VascxPanel';
+import { TgenView } from './TgenPanel';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { useMemo, useRef, type DragEvent } from 'react';
 import { DISC } from '../automorph/postprocess';
@@ -82,7 +84,22 @@ function QualityBars({ value }: { value: QualityValue }) {
   );
 }
 
-export function FlowNode({ id, data, selected }: NodeProps<StudioNode>) {
+/** A step this version does not have (from an older saved workflow): shown, so it can be deleted, instead of failing. */
+export function FlowNode(props: NodeProps<StudioNode>) {
+  if (!SPECS[props.data.type]) {
+    return (
+      <div className={`node st-error${props.selected ? ' selected' : ''}`}>
+        <header className="node-head">
+          <div className="node-title">Unknown step</div>
+          <div className="node-sub">“{props.data.type}” is not in this version of RetiVASC. Delete it, or press Reset.</div>
+        </header>
+      </div>
+    );
+  }
+  return <KnownNode {...props} />;
+}
+
+function KnownNode({ id, data, selected }: NodeProps<StudioNode>) {
   const studio = useStudio();
   const spec = SPECS[data.type];
   const fileInput = useRef<HTMLInputElement>(null);
@@ -156,6 +173,30 @@ export function FlowNode({ id, data, selected }: NodeProps<StudioNode>) {
             </div>
             {v?.timing && <div className="meta">{data.params.quick ? 'TPOT at 256, resized back' : 'TPOT at 256 · fusion at 2048'} · square {int(v.side)} px</div>}
           </>
+        );
+      }
+      case 'retivasc.grip': {
+        const v = out?.kind === 'fundus' ? out : undefined;
+        const half = (THUMB_W - 6) / 2;
+        const original = v?.before ?? (inputs?.image?.kind === 'm0' ? inputs.image.preview : undefined);
+        return (
+          <>
+            <div className="pair">
+              <figure><Thumb base={original} width={half} height={half} /><figcaption>Before</figcaption></figure>
+              <figure><Thumb base={v?.preview} width={half} height={half} /><figcaption>After</figcaption></figure>
+            </div>
+            {v && <div className="meta">{v.width} × {v.height} px{v.ms ? ` · ${(v.ms / 1000).toFixed(1)} s` : ''}</div>}
+          </>
+        );
+      }
+      case 'tgen.check': {
+        const v = out?.kind === 'tgen' ? out : undefined;
+        return (
+          <div className="study">
+            <FilePick label="TGen's list of failed photos (.csv, optional)" accept=".csv" id={String(data.params.listId ?? '')}
+                      onPick={(listId) => studio.setParams(id, { listId })} />
+            {v ? <TgenView value={v} /> : <div className="empty">Choose the folder of photos TGen could not grade, then press Run. After the last photo, open this step on the right to check the rescued ones.</div>}
+          </div>
         );
       }
       case 'vascx.fovea': {
@@ -372,6 +413,20 @@ export function FlowNode({ id, data, selected }: NodeProps<StudioNode>) {
               <AnalysisView value={v} />
             ) : (
               <div className="empty">Connect a photo and press Run. It is sent to the RetiVASC server, which runs the complete AutoMorph v2.</div>
+            )}
+          </div>
+        );
+      }
+      case 'server.vascx': {
+        const v = out?.kind === 'vascx' ? out : undefined;
+        return (
+          <div className="study">
+            {data.state.status === 'running' ? (
+              <SheetProgress message={data.state.message} fraction={data.state.fraction} />
+            ) : v ? (
+              <VascxView value={v} />
+            ) : (
+              <div className="empty">Connect a photo and press Run. It is sent to the RetiVASC server, which runs the official VascX: its models, then all its biomarkers.</div>
             )}
           </div>
         );

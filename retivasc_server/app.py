@@ -5,6 +5,7 @@
   GET    /api/me
   GET    /api/jobs                  your jobs (all jobs for an admin)
   POST   /api/jobs/analyze          multipart: files[] (photos), device (optional; "auto" = the best GPU)
+  POST   /api/jobs/vascx            multipart: files[] (photos): the official VascX, its models and biomarkers
   POST   /api/jobs/sheet            only with the optional study-sheet module (retivasc_sheet):
                                     files[] (a photo folder, paths kept) or server_folder;
                                     template (xlsx), previous (xlsx, optional), out_name, strict, reuse_job, device
@@ -211,6 +212,26 @@ def create_app(settings: Settings, runner=None, start_worker: bool = True, webui
         audit(name, "analyze", j.id)
         return view(j)
 
+    @app.post("/api/jobs/vascx")
+    async def vascx_job(files: list[UploadFile] = File(...), name: str = Depends(user)):
+        from . import vascx
+
+        if not vascx.available():
+            raise HTTPException(503, "VascX is not installed on this server (see retivasc_server/vascx.py)")
+        photos = [f for f in files if Path(f.filename or "").suffix.lower() in PHOTO_TYPES]
+        if not photos:
+            raise HTTPException(400, "no photos (tif, jpg, png, bmp) in the upload")
+        queue_limit(name)
+        j = store.create(name, "vascx", f"VascX · {len(photos)} photo(s)", {})
+        try:
+            await save_uploads(photos, store.path(j.id) / "input" / "photos", keep_paths=False)
+        except Exception:
+            shutil.rmtree(store.path(j.id), ignore_errors=True)
+            raise
+        store.submit(j)
+        audit(name, "vascx", j.id)
+        return view(j)
+
     @app.post("/api/jobs/sheet")
     async def sheet(template: UploadFile = File(...), previous: UploadFile | None = File(None),
                     files: list[UploadFile] | None = File(None), server_folder: str = Form(""),
@@ -272,7 +293,8 @@ def create_app(settings: Settings, runner=None, start_worker: bool = True, webui
         rel = PurePosixPath(path)
         if ".." in rel.parts or rel.suffix.lower() != ".png":
             raise HTTPException(404, "not found")
-        p = store.path(job_id) / "automorph" / "Results" / Path(*rel.parts)
+        base = store.path(job_id) / ("vascx/seg" if store.get(job_id).kind == "vascx" else "automorph/Results")
+        p = base / Path(*rel.parts)
         if not p.is_file():
             raise HTTPException(404, "not found")
         if w <= 0:
