@@ -6,6 +6,7 @@
 import { llm } from '../llm/llm';
 import type { ChatResult } from '../llm/protocol';
 import { folderFacts, photoFacts, tableGroups, type Cohort, type FactSheet, type Language, type Source } from './facts';
+import { tgenFacts } from './tgen';
 import { hash } from './folder';
 import { questionPrompt, reportPrompt, SYSTEM, type Need } from './prompt';
 
@@ -188,6 +189,8 @@ export async function aiReport(ctx: RunContext): Promise<Record<string, NodeValu
     for (const { value: v } of ctx.many?.context ?? []) if (v.kind === 'table') for (const t of v.tables) sheet.groups.push(...tableGroups(t, language, terms));
     sheet.terms = [...terms];
   }
+  // a TGen step: its counts and rates (never a photo's name: TGen's file names carry participant IDs)
+  for (const { value: v } of ctx.many?.context ?? []) if (v.kind === 'tgen') sheet.groups.push(...tgenFacts(v, language));
   // any steps may be connected: those without numbers (an image, a view) just add nothing to the sheet.
   // The steps after it say what they need: a results table gets a table as well as the report.
   const needs: Need[] = ctx.downstream?.includes('view.table') ? ['table'] : [];

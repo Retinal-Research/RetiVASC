@@ -1,5 +1,6 @@
-// The TGen workflow in the browser: a folder of photos -> M0, M1 -> GRiP-v6 -> M0, M1 -> the TGen check. Checks a
-// rescued photo in the inspector and in the large view, and downloads the report and the zip.
+// The TGen workflow in the browser: a folder of photos -> M0, M1 -> GRiP-v6 -> M0, M1 -> TGen's rescue results ->
+// a results table and an AI report. Checks the table's TGen columns, that the AI report is told counts and no photo's
+// name, a rescued photo in the inspector and in the large view, and downloads the report CSV and the zip.
 // Use public photos only (never TGen's own):
 //   RETIVASC_URL=http://127.0.0.1:8099/ TGEN_PHOTOS=<folder of public photos> TGEN_LIST=<csv> SHOTS=<folder> node tests/tgen.mjs
 import { readFileSync } from 'node:fs';
@@ -43,6 +44,19 @@ await page.click('.btn.primary');
 await page.waitForSelector(`${node('check')} .ana`, { timeout: 1800000 });
 ok(true, `ran in ${Math.round((Date.now() - t) / 1000)} s: ${await page.textContent(`${node('check')} .ana-grade`)}`);
 await page.screenshot({ path: join(SHOTS, 'tgen_done.png') });
+
+// the results table and the AI report after it: TGen's grade and the outcome per photo; counts and rates only
+await page.waitForFunction(() => ['table', 'report'].every((id) => ['done', 'error'].includes(window.__studio.states()[id]?.status)), null, { timeout: 300000 });
+const table = await page.evaluate(() => window.__studio.result('table'));
+const t0 = table?.tables?.[0];
+const rescueCol = t0?.columns.indexOf('Rescue') ?? -1;
+ok(rescueCol > 0 && t0.columns.includes('TGen_grade') && t0.rows.filter((r) => r[rescueCol] === 'rescued').length === 3,
+  `results table: ${t0?.rows.length} rows with TGen's grade and the rescue outcome`);
+const report = await page.evaluate(() => window.__studio.result('report'));
+const facts = JSON.stringify(report?.facts ?? []);
+const names = (await import('node:fs')).readdirSync(PHOTOS).map((f) => f.replace(/\.[^.]+$/, ''));
+ok(facts.includes('TGen rescue results') && !names.some((n) => facts.includes(n)), "the AI report is told the TGen results, and no photo's name");
+ok(!!report?.text, `the AI report is written (${report?.text?.length ?? 0} characters)`);
 
 await page.click(`${node('check')} .node-head`);
 await page.waitForSelector('.inspector .tg-filters');

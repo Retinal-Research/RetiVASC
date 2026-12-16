@@ -464,8 +464,8 @@ const specs: NodeSpec[] = [
   {
     // after a Photo folder it runs once, after the last photo, on what was kept of each one
     type: 'tgen.check',
-    title: 'TGen · check rescued photos',
-    subtitle: 'Which photos enhancing makes gradable; check each by eye; download for TGen',
+    title: 'TGen · Rescue results',
+    subtitle: 'Sorts every photo: rescued, still not gradable, or gradable as it is; confirm the rescued ones by eye; download for TGen',
     group: 'tgen',
     cohort: true,
     inputs: [
@@ -473,7 +473,7 @@ const specs: NodeSpec[] = [
       { id: 'after', label: 'grade · enhanced', type: 'quality' },
       { id: 'enhanced', label: 'enhanced photo', type: 'fundus' },
     ],
-    outputs: [{ id: 'tgen', label: 'check', type: 'tgen' }],
+    outputs: [{ id: 'tgen', label: 'results', type: 'tgen' }],
     async run(ctx) {
       const listFile = getPicked(String(ctx.params.listId ?? ''))?.[0];
       const listed = await readList(listFile);

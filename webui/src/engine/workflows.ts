@@ -40,7 +40,7 @@ const tgen: WorkflowFile = {
   format: 'retivasc-studio/1',
   id: 'tgen',
   name: 'TGen Rescue',
-  description: "The photos TGen could not grade, in this browser: grade each one, enhance it with GRiP-v6, grade it again, then check by eye every photo the enhancement rescued before it goes back to TGen.",
+  description: "The photos TGen could not grade, in this browser: grade each one, enhance it with GRiP-v6, grade it again, then confirm by eye every photo the enhancement rescued before it goes back to TGen; a results table and an AI report at the end.",
   nodes: [
     { id: 'folder', type: 'input.folder', position: { x: 0, y: 200 } },
     { id: 'm0', type: 'automorph.m0', position: { x: 340, y: 200 } },
@@ -49,6 +49,8 @@ const tgen: WorkflowFile = {
     { id: 'm0e', type: 'automorph.m0', position: { x: 1040, y: 400 } },
     { id: 'm1e', type: 'automorph.m1', position: { x: 1390, y: 400 } },
     { id: 'check', type: 'tgen.check', position: { x: 1740, y: 120 } },
+    { id: 'report', type: 'ai.report', position: { x: 2140, y: -220 } },
+    { id: 'table', type: 'view.table', position: { x: 2140, y: 560 } },
   ],
   edges: [
     link('folder', 'image', 'm0', 'image'),
@@ -59,6 +61,11 @@ const tgen: WorkflowFile = {
     link('m1', 'quality', 'check', 'before'),
     link('m1e', 'quality', 'check', 'after'),
     link('grip', 'image', 'check', 'enhanced'),
+    // the report is told counts and rates only (tgenFacts); the table has a row per photo
+    link('check', 'tgen', 'report', 'context'),
+    link('m1', 'quality', 'table', 'results'),
+    link('m1e', 'quality', 'table', 'results'),
+    link('check', 'tgen', 'table', 'results'),
   ],
 };
 
